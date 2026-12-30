@@ -24,7 +24,7 @@ export const site: SiteConfig = {
 
   // The address of the published site, for link previews on WhatsApp and LinkedIn.
   // Example: 'https://your-username.github.io/'
-  url: 'https://gh0st33333.github.io/kshitij/',
+  url: 'https://gh0st33333.github.io/kshitij-v2/',
   title: 'Kshitij Kumar, career advisor and builder',
   description:
     'Kshitij Kumar is a Career Development Advisor at College Vidya in Delhi NCR who helps learners make informed decisions and builds tools that make everyday work smarter.',
@@ -34,8 +34,8 @@ export const site: SiteConfig = {
   look: 'white',
 
   // More pages for the three-dots menu, beside Home. Example: { label: 'Writing', href: 'writing/' }
-  // "More" is the black page with the names of other sites. Nothing else links to it. Its names are in public/more/index.html.
-  pages: [{ label: 'More', href: 'more/' }],
+  // "After life" is the black index page in public/more/index.html linking to Waves, Story Loop and Afterimage.
+  pages: [{ label: 'After life', href: 'more/' }],
 
   // ----------------------------------------------------------------- Photo
   // Add a photo and the letters draw your face on the Hello page.

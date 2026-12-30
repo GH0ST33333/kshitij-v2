@@ -1,6 +1,7 @@
 @import 'tailwindcss';
 @import './fonts.css';
 @import './demos/demos.css';
+@import './editorial.css';
 
 /* ---------------------------------------------------------------- Colours
    These are the original: black with light letters and one blue. Settings and

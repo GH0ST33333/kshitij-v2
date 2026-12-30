@@ -1,0 +1,763 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="color-scheme" content="dark" />
+  <meta name="theme-color" content="#050505" />
+  <meta name="robots" content="noindex, nofollow" />
+  <link rel="icon" href="data:," />
+  <title>Story Loop — After life</title>
+  <style>
+    @font-face {
+      font-family: Geist;
+      src: url(../geist.woff2) format('woff2');
+      font-weight: 100 900;
+      font-display: swap;
+    }
+
+    :root {
+      --bg: #050505;
+      --ink: #f4f3ee;
+      --muted: #a4a29a;
+      --quiet: #737169;
+      --line: rgba(244, 243, 238, 0.12);
+      --surface: rgba(244, 243, 238, 0.03);
+      --accent: #e5b94c;
+      --accent-ink: #0a0a08;
+
+      /* Strict 3 font sizes, 1 font family, 2 weights (400 / 600) */
+      --fs-display: clamp(2.15rem, 5.4vw, 4.75rem);
+      --fs-body: 1rem;
+      --fs-label: 0.75rem;
+
+      /* Strict spacing scale: 4 / 8 / 16 / 24 / 40 / 64 / 96px */
+      --s-4: 4px;
+      --s-8: 8px;
+      --s-16: 16px;
+      --s-24: 24px;
+      --s-40: 40px;
+      --s-64: 64px;
+      --s-96: 96px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html {
+      background: var(--bg);
+      color: var(--ink);
+      font-family: Geist, system-ui, sans-serif;
+      font-weight: 400;
+      scroll-behavior: smooth;
+      overflow-x: clip;
+    }
+    body {
+      background: var(--bg);
+      color: var(--ink);
+      overflow-x: clip;
+      -webkit-font-smoothing: antialiased;
+    }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+
+    /* Scroll progress bar */
+    .progress-bar {
+      position: fixed;
+      inset: 0 0 auto 0;
+      height: 2px;
+      z-index: 40;
+      pointer-events: none;
+    }
+    .progress-fill {
+      height: 100%;
+      width: 100%;
+      background: var(--accent);
+      transform-origin: 0 50%;
+      transform: scaleX(0);
+    }
+
+    /* 12-column grid */
+    .grid {
+      width: 100%;
+      max-width: 1360px;
+      margin: 0 auto;
+      padding-inline: var(--s-24);
+      display: grid;
+      grid-template-columns: repeat(12, minmax(0, 1fr));
+      column-gap: var(--s-24);
+    }
+
+    /* Type scale: ONLY 3 sizes */
+    .display {
+      font-size: var(--fs-display);
+      font-weight: 600;
+      line-height: 1.03;
+      letter-spacing: -0.04em;
+      text-wrap: balance;
+    }
+    .body {
+      font-size: var(--fs-body);
+      font-weight: 400;
+      line-height: 1.58;
+      max-width: 60ch;
+    }
+    .strong { font-weight: 600; color: var(--ink); }
+    .muted { color: var(--muted); }
+    .quiet { color: var(--quiet); }
+    .label {
+      font-size: var(--fs-label);
+      font-weight: 400;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      line-height: 1.4;
+    }
+    .accent-text { color: var(--accent); }
+
+    /* Top bar */
+    header {
+      position: fixed;
+      top: 0; left: 0; right: 0;
+      z-index: 30;
+      border-bottom: 1px solid var(--line);
+      background: rgba(5, 5, 5, 0.78);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+    }
+    .header-inner {
+      min-height: 64px;
+      align-items: center;
+    }
+    .back-link {
+      grid-column: 1 / span 6;
+      justify-self: start;
+    }
+    .header-tag {
+      grid-column: 7 / span 6;
+      justify-self: end;
+      color: var(--quiet);
+    }
+
+    /* Links & buttons */
+    .link {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      min-height: 44px;
+      color: var(--ink);
+      text-decoration: none;
+      background: none;
+      border: 0;
+      font: inherit;
+      cursor: pointer;
+      transition: color 0.2s ease-out;
+    }
+    .link::after {
+      content: '';
+      position: absolute;
+      left: 0; right: 0; bottom: 10px;
+      height: 1px;
+      background: var(--accent);
+      transform: scaleX(0);
+      transform-origin: left;
+      transition: transform 0.24s ease-out;
+    }
+    .link:hover { color: var(--accent); }
+    .link:hover::after, .link:focus-visible::after { transform: scaleX(1); }
+
+    .btn-primary {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 48px;
+      padding: 0 var(--s-24);
+      border-radius: 999px;
+      border: 0;
+      background: var(--accent);
+      color: var(--accent-ink);
+      font-family: inherit;
+      font-size: var(--fs-body);
+      font-weight: 600;
+      text-decoration: none;
+      cursor: pointer;
+      transition: transform 0.2s ease-out, box-shadow 0.24s ease-out, opacity 0.2s ease-out;
+      will-change: transform;
+    }
+    .btn-primary:hover {
+      opacity: 0.94;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
+    }
+    .btn-primary:active { transform: scale(0.97) !important; }
+
+    /* Hero section with WebGL translucent glass canvas */
+    .hero {
+      position: relative;
+      min-height: 100svh;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding-top: var(--s-96);
+      padding-bottom: var(--s-40);
+      overflow: hidden;
+    }
+    #hero-gl {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 0;
+    }
+    .hero-content {
+      position: relative;
+      z-index: 1;
+      margin-block: auto;
+      padding-block: var(--s-64);
+      row-gap: var(--s-24);
+    }
+    .hero-main {
+      grid-column: 1 / span 9;
+      display: flex;
+      flex-direction: column;
+      gap: var(--s-24);
+    }
+    .hero-rail {
+      position: relative;
+      z-index: 1;
+      row-gap: var(--s-16);
+      border-top: 1px solid var(--line);
+      padding-top: var(--s-16);
+    }
+    .rail-item {
+      grid-column: span 3;
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      min-height: 44px;
+      color: var(--quiet);
+      text-decoration: none;
+      transition: color 0.2s ease-out;
+    }
+    .rail-item::before {
+      content: '';
+      position: absolute;
+      left: 0; right: 0; top: calc(var(--s-16) * -1 - 1px);
+      height: 1px;
+      background: var(--accent);
+      transform: scaleX(0);
+      transform-origin: left;
+      transition: transform 0.25s ease-out;
+    }
+    .rail-item.active, .rail-item:hover { color: var(--ink); }
+    .rail-item.active::before, .rail-item:hover::before { transform: scaleX(1); }
+
+    /* Content sections */
+    .chapter {
+      position: relative;
+      border-top: 1px solid var(--line);
+      padding-block: var(--s-96);
+    }
+    .chapter-inner { row-gap: var(--s-40); }
+    .col-meta { grid-column: 1 / span 3; padding-top: var(--s-8); }
+    .col-body {
+      grid-column: 4 / span 9;
+      display: flex;
+      flex-direction: column;
+      gap: var(--s-24);
+    }
+
+    /* Comparison / blueprint blocks */
+    .split-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: var(--s-24);
+      margin-top: var(--s-16);
+    }
+    .card {
+      padding: var(--s-24);
+      background: var(--surface);
+      border: 1px solid var(--line);
+      display: flex;
+      flex-direction: column;
+      gap: var(--s-16);
+      transition: border-color 0.25s ease-out, transform 0.25s ease-out;
+    }
+    .card:hover {
+      border-color: rgba(229, 185, 76, 0.45);
+      transform: translateY(-2px);
+    }
+    .card.is-loop {
+      border-color: rgba(229, 185, 76, 0.55);
+    }
+
+    /* Head-fake interactive reveal */
+    .reveal-box {
+      padding: var(--s-24);
+      border: 1px solid var(--line);
+      background: var(--surface);
+      display: flex;
+      flex-direction: column;
+      gap: var(--s-16);
+      margin-top: var(--s-16);
+    }
+    .twist {
+      overflow: hidden;
+      max-height: 0;
+      opacity: 0;
+      transition: max-height 0.55s ease-out, opacity 0.45s ease-out;
+    }
+    .twist.open {
+      max-height: 360px;
+      opacity: 1;
+    }
+
+    /* Blueprint rows */
+    .blueprint {
+      border-top: 1px solid var(--line);
+      margin-top: var(--s-16);
+    }
+    .bp-row {
+      display: grid;
+      grid-template-columns: repeat(9, minmax(0, 1fr));
+      column-gap: var(--s-24);
+      row-gap: var(--s-8);
+      padding-block: var(--s-24);
+      border-bottom: 1px solid var(--line);
+    }
+    .bp-row > .label { grid-column: 1 / span 3; color: var(--accent); }
+    .bp-row > div {
+      grid-column: 4 / span 6;
+      display: flex;
+      flex-direction: column;
+      gap: var(--s-8);
+    }
+
+    /* Word & section reveal */
+    .word-wrap { display: inline-block; overflow: hidden; vertical-align: top; }
+    .word {
+      display: inline-block;
+      opacity: 0;
+      transform: translate3d(0, 18px, 0);
+      filter: blur(4px);
+      transition: opacity 0.6s ease-out, transform 0.6s ease-out, filter 0.6s ease-out;
+    }
+    [data-split].is-in .word { opacity: 1; transform: none; filter: none; }
+    .reveal {
+      opacity: 0;
+      transform: translate3d(0, 16px, 0);
+      transition: opacity 0.6s ease-out, transform 0.6s ease-out;
+    }
+    .reveal.is-in { opacity: 1; transform: none; }
+
+    footer {
+      border-top: 1px solid var(--line);
+      padding-block: var(--s-40);
+    }
+    .footer-inner { align-items: center; row-gap: var(--s-16); }
+    .footer-left { grid-column: 1 / span 6; }
+    .footer-right { grid-column: 7 / span 6; justify-self: end; display: flex; gap: var(--s-24); }
+
+    @media (max-width: 900px) {
+      .hero-main, .col-meta, .col-body, .bp-row > .label, .bp-row > div,
+      .footer-left, .footer-right { grid-column: 1 / -1; justify-self: start; }
+      .rail-item { grid-column: span 6; }
+      .split-grid { grid-template-columns: 1fr; }
+      .chapter { padding-block: var(--s-64); }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .word, .reveal, .twist, .btn-primary, .link::after {
+        transition: none !important;
+        transform: none !important;
+        filter: none !important;
+        opacity: 1 !important;
+      }
+      .twist.open { max-height: none; }
+      html { scroll-behavior: auto; }
+    }
+  </style>
+</head>
+<body>
+  <div class="progress-bar" aria-hidden="true"><div class="progress-fill" id="progress"></div></div>
+
+  <header>
+    <div class="grid header-inner">
+      <a href="../" class="link label back-link">← After life</a>
+      <span class="label header-tag">02 / Storytelling</span>
+    </div>
+  </header>
+
+  <main>
+    <!-- Hero -->
+    <section class="hero" id="top">
+      <canvas id="hero-gl" aria-hidden="true"></canvas>
+
+      <div class="grid hero-content">
+        <div class="hero-main">
+          <span class="label accent-text reveal">The Dopamine Addiction Loop</span>
+          <h1 class="display" data-split>One open question holds everything.</h1>
+          <p class="body muted reveal">
+            Attention spikes highest when the outcome is uncertain. Good stories run one loop.
+            Great stories run cascading loops — Stakes, Big Question, Head Fake, Re-hook — the same
+            psychology that keeps a hand turning at the table.
+          </p>
+          <div class="reveal">
+            <a href="#stakes" class="btn-primary magnetic">Open the loop</a>
+          </div>
+        </div>
+      </div>
+
+      <nav class="grid hero-rail" aria-label="Story Loop chapters">
+        <a href="#stakes" class="rail-item label active" data-rail="stakes">01 / The Stakes</a>
+        <a href="#question" class="rail-item label" data-rail="question">02 / The Big Question</a>
+        <a href="#head-fake" class="rail-item label" data-rail="head-fake">03 / The Head Fake</a>
+        <a href="#re-hook" class="rail-item label" data-rail="re-hook">04 / The Re-hook</a>
+      </nav>
+    </section>
+
+    <!-- 01 The Stakes -->
+    <section class="chapter" id="stakes">
+      <div class="grid chapter-inner">
+        <div class="col-meta reveal"><span class="label">01 / The Stakes</span></div>
+        <div class="col-body">
+          <h2 class="display" data-split>First, make them care.</h2>
+          <p class="body muted reveal">
+            Stakes need three pieces: a character the viewer roots for, something real at risk, and
+            urgency. It does not need to be life-or-death — losing a house in two weeks works, and so
+            does a client threatening to cancel by Friday.
+          </p>
+
+          <div class="split-grid reveal">
+            <article class="card">
+              <span class="label quiet">Flat intro</span>
+              <p class="body muted">"Last month we reviewed our onboarding flow and explored several improvements with our team."</p>
+              <span class="label quiet">Outcome: zero tension</span>
+            </article>
+            <article class="card is-loop">
+              <span class="label accent-text">Stakes first</span>
+              <p class="body">"Last month a client told me they'd cancel if onboarding took one more week. We had 6 days."</p>
+              <span class="label accent-text">Character + risk + urgency</span>
+            </article>
+          </div>
+
+          <div class="reveal">
+            <a href="#question" class="btn-primary magnetic">Open the question</a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 02 The Big Question -->
+    <section class="chapter" id="question">
+      <div class="grid chapter-inner">
+        <div class="col-meta reveal"><span class="label">02 / The Big Question</span></div>
+        <div class="col-body">
+          <h2 class="display" data-split>Never give away the card.</h2>
+          <p class="body muted reveal">
+            Give just enough context that a single burning question pops into the reader's head — like
+            watching the next card leave the shoe in blackjack. That open gap is what pulls them down
+            the page.
+          </p>
+
+          <div class="split-grid reveal">
+            <article class="card">
+              <span class="label quiet">Closed subject</span>
+              <p class="body muted">"Our new feature is live."</p>
+              <span class="label quiet">Question answered early</span>
+            </article>
+            <article class="card is-loop">
+              <span class="label accent-text">Open loop subject</span>
+              <p class="body">"We almost shut this down in March." / "3 days left, and one thing's still broken."</p>
+              <span class="label accent-text">Stakes + Big Question, no answer</span>
+            </article>
+          </div>
+
+          <div class="reveal">
+            <a href="#head-fake" class="btn-primary magnetic">See the head fake</a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 03 The Head Fake -->
+    <section class="chapter" id="head-fake">
+      <div class="grid chapter-inner">
+        <div class="col-meta reveal"><span class="label">03 / The Head Fake</span></div>
+        <div class="col-body">
+          <h2 class="display" data-split>Lead them to A. Snap to B.</h2>
+          <p class="body muted reveal">
+            This is the real hook. Set up the expected answer so vividly they lean forward — then cut
+            sideways into the truth they didn't predict.
+          </p>
+
+          <div class="reveal-box reveal">
+            <span class="label quiet">The setup</span>
+            <p class="body">
+              "So we changed one thing in the first 10 minutes. Guess what actually saved the account?"
+            </p>
+            <div>
+              <button type="button" class="btn-primary magnetic" id="twistBtn" aria-expanded="false">
+                Reveal the head fake
+              </button>
+            </div>
+            <div class="twist" id="twistPanel" aria-hidden="true">
+              <p class="body strong accent-text" style="margin-top: 16px;">
+                It wasn't a discount. It wasn't a new feature.
+              </p>
+              <p class="body" style="margin-top: 8px;">
+                It was removing the step everyone on the team was proud of. That single removal cut
+                setup time from 2 days to 20 minutes.
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 04 The Re-hook & Email Blueprint -->
+    <section class="chapter" id="re-hook">
+      <div class="grid chapter-inner">
+        <div class="col-meta reveal"><span class="label">04 / The Re-hook</span></div>
+        <div class="col-body">
+          <h2 class="display" data-split>Deal the next hand immediately.</h2>
+          <p class="body muted reveal">
+            Never close every question in one message. The open loop in your payoff — and your PS — is
+            the exact reason they open the next email or stay for the next scroll.
+          </p>
+
+          <div class="blueprint reveal">
+            <div class="bp-row">
+              <span class="label">Subject</span>
+              <div>
+                <p class="body strong">Stakes + Big Question — never the answer.</p>
+                <p class="body muted">Bad: "Our new feature is live." Loop: "3 days left, and one thing's still broken."</p>
+              </div>
+            </div>
+            <div class="bp-row">
+              <span class="label">Lines 1–2</span>
+              <div>
+                <p class="body strong">Stakes, zero intro fluff.</p>
+                <p class="body muted">Character + risk + urgency in two short sentences.</p>
+              </div>
+            </div>
+            <div class="bp-row">
+              <span class="label">Next</span>
+              <div>
+                <p class="body strong">Big Question.</p>
+                <p class="body muted">Open the loop right after the stakes land. Do not answer it yet.</p>
+              </div>
+            </div>
+            <div class="bp-row">
+              <span class="label">Middle</span>
+              <div>
+                <p class="body strong">Head Fake (A → B).</p>
+                <p class="body muted">Rule out the obvious answers first, then deliver the unexpected cut.</p>
+              </div>
+            </div>
+            <div class="bp-row">
+              <span class="label">Close + PS</span>
+              <div>
+                <p class="body strong">Payoff + one CTA + Re-hook.</p>
+                <p class="body muted">Short paragraphs. One CTA only. "Tomorrow I'll show you the second thing we removed — that one hurt more."</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="reveal" style="margin-top: 16px;">
+            <button type="button" class="btn-primary magnetic" id="copyPromptBtn">
+              Copy Story Loop blueprint
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="grid footer-inner">
+      <span class="label quiet footer-left">One loop per piece. Short paragraphs. One CTA.</span>
+      <div class="footer-right">
+        <a href="../waves/" class="link label">01 / Waves</a>
+        <a href="../afterimage/" class="link label">03 / Afterimage</a>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      'use strict';
+      const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+      // 1. Split display headlines into staggered words
+      document.querySelectorAll('[data-split]').forEach((el) => {
+        const words = (el.textContent || '').trim().split(/\s+/);
+        el.innerHTML = words
+          .map((w, i) => `<span class="word-wrap"><span class="word" style="transition-delay:${Math.min(i * 40, 360)}ms">${w}</span></span>`)
+          .join(' ');
+      });
+
+      // 2. IntersectionObserver staggered reveals (once only)
+      const targets = document.querySelectorAll('[data-split], .reveal');
+      if (reduced) {
+        targets.forEach((t) => t.classList.add('is-in'));
+      } else {
+        const io = new IntersectionObserver(
+          (entries) => {
+            entries.forEach((e) => {
+              if (e.isIntersecting) {
+                e.target.classList.add('is-in');
+                io.unobserve(e.target);
+              }
+            });
+          },
+          { threshold: 0.14, rootMargin: '0px 0px -6% 0px' }
+        );
+        targets.forEach((t) => io.observe(t));
+      }
+
+      // 3. Smooth scroll progress bar & background tone shift
+      const progress = document.getElementById('progress');
+      const rails = [...document.querySelectorAll('[data-rail]')];
+      const sections = ['stakes', 'question', 'head-fake', 're-hook'].map((id) => document.getElementById(id));
+      let smoothP = 0;
+
+      function tickScroll() {
+        requestAnimationFrame(tickScroll);
+        const maxY = Math.max(1, document.documentElement.scrollHeight - innerHeight);
+        const targetP = Math.min(1, Math.max(0, scrollY / maxY));
+        smoothP += (targetP - smoothP) * 0.12;
+        if (progress) progress.style.transform = `scaleX(${smoothP.toFixed(4)})`;
+        const lift = Math.round(5 + Math.sin(smoothP * Math.PI) * 9);
+        document.documentElement.style.backgroundColor = `rgb(${lift},${lift},${Math.max(0, lift - 1)})`;
+
+        let activeId = 'stakes';
+        sections.forEach((sec) => {
+          if (sec && sec.getBoundingClientRect().top <= innerHeight * 0.45) activeId = sec.id;
+        });
+        rails.forEach((r) => r.classList.toggle('active', r.dataset.rail === activeId));
+      }
+      if (!reduced) requestAnimationFrame(tickScroll);
+
+      // 4. Magnetic primary buttons (desktop mouse only)
+      if (!reduced) {
+        document.querySelectorAll('.magnetic').forEach((btn) => {
+          btn.addEventListener('pointermove', (e) => {
+            if (e.pointerType !== 'mouse') return;
+            const r = btn.getBoundingClientRect();
+            const dx = (e.clientX - (r.left + r.width / 2)) * 0.16;
+            const dy = (e.clientY - (r.top + r.height / 2)) * 0.22;
+            btn.style.transform = `translate3d(${dx.toFixed(1)}px,${dy.toFixed(1)}px,0)`;
+          });
+          btn.addEventListener('pointerleave', () => { btn.style.transform = ''; });
+        });
+      }
+
+      // 5. Interactive Head Fake reveal
+      const twistBtn = document.getElementById('twistBtn');
+      const twistPanel = document.getElementById('twistPanel');
+      twistBtn.addEventListener('click', () => {
+        const open = twistPanel.classList.toggle('open');
+        twistBtn.setAttribute('aria-expanded', String(open));
+        twistPanel.setAttribute('aria-hidden', String(!open));
+        twistBtn.textContent = open ? 'Hide twist' : 'Reveal the head fake';
+      });
+
+      // 6. Copyable Story Loop prompt
+      const copyBtn = document.getElementById('copyPromptBtn');
+      const PROMPT = [
+        'Rewrite this using the 4-step Story Loop:',
+        '1. Subject = Stakes + Big Question (never the answer)',
+        '2. Lines 1-2 = Stakes (character + risk + urgency, no intro fluff)',
+        '3. Next = Big Question (open the loop, do not close it)',
+        '4. Middle = Head Fake (expect A, snap to B)',
+        '5. Close = Payoff + one CTA only + PS re-hook for tomorrow',
+        'Rules: short paragraphs, one loop per message.',
+      ].join('\n');
+      copyBtn.addEventListener('click', () => {
+        const done = (ok) => {
+          copyBtn.textContent = ok ? 'Blueprint copied' : 'Copy unavailable';
+          setTimeout(() => (copyBtn.textContent = 'Copy Story Loop blueprint'), 1800);
+        };
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(PROMPT).then(() => done(true), () => done(false));
+        } else done(false);
+      });
+
+      // 7. Subtle dark-glass WebGL hero backdrop (mouse parallax, DPR capped, pauses off-screen)
+      const glCanvas = document.getElementById('hero-gl');
+      const gl = glCanvas.getContext('webgl', { alpha: true, antialias: false, depth: false });
+      if (!gl) return;
+
+      const vs = gl.createShader(gl.VERTEX_SHADER);
+      gl.shaderSource(vs, 'attribute vec2 p; void main(){ gl_Position = vec4(p,0.0,1.0); }');
+      gl.compileShader(vs);
+
+      const fs = gl.createShader(gl.FRAGMENT_SHADER);
+      gl.shaderSource(
+        fs,
+        `precision highp float;
+         uniform vec2 uRes;
+         uniform float uTime;
+         uniform vec2 uMouse;
+         float arcRing(vec2 uv, vec2 c, float r, float w) {
+           float d = abs(length(uv - c) - r);
+           return smoothstep(w, 0.0, d);
+         }
+         void main() {
+           vec2 uv = (gl_FragCoord.xy - 0.5 * uRes) / min(uRes.x, uRes.y);
+           vec2 m = (uMouse - 0.5) * 0.14;
+           float t = uTime * 0.25;
+           float r1 = arcRing(uv + m, vec2(0.16, -0.34), 0.72 + sin(t) * 0.015, 0.08);
+           float r2 = arcRing(uv + m * 0.5, vec2(0.16, -0.34), 0.72, 0.014);
+           float glow = exp(-length(uv - vec2(0.45, 0.15) + m) * 2.2);
+           vec3 col = vec3(0.02) + vec3(0.75, 0.74, 0.7) * r1 * 0.075 + vec3(0.898, 0.725, 0.298) * (r2 * 0.24 + glow * 0.09);
+           gl_FragColor = vec4(col, 1.0);
+         }`
+      );
+      gl.compileShader(fs);
+      const prog = gl.createProgram();
+      gl.attachShader(prog, vs);
+      gl.attachShader(prog, fs);
+      gl.linkProgram(prog);
+      const buf = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+      const loc = gl.getAttribLocation(prog, 'p');
+      gl.enableVertexAttribArray(loc);
+      gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+      const uRes = gl.getUniformLocation(prog, 'uRes');
+      const uTime = gl.getUniformLocation(prog, 'uTime');
+      const uMouse = gl.getUniformLocation(prog, 'uMouse');
+
+      let mx = 0.5, my = 0.5, tmx = 0.5, tmy = 0.5, visible = true, gt = 0, last = performance.now();
+      function sizeGL() {
+        const dpr = Math.min(devicePixelRatio || 1, innerWidth < 640 ? 1.25 : 1.75);
+        glCanvas.width = Math.max(2, Math.round(glCanvas.clientWidth * dpr));
+        glCanvas.height = Math.max(2, Math.round(glCanvas.clientHeight * dpr));
+        gl.viewport(0, 0, glCanvas.width, glCanvas.height);
+      }
+      function drawGL() {
+        gl.useProgram(prog);
+        gl.uniform2f(uRes, glCanvas.width, glCanvas.height);
+        gl.uniform1f(uTime, gt);
+        gl.uniform2f(uMouse, mx, my);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      }
+      addEventListener('pointermove', (e) => { tmx = e.clientX / innerWidth; tmy = 1 - e.clientY / innerHeight; }, { passive: true });
+      addEventListener('resize', () => { sizeGL(); drawGL(); });
+      new IntersectionObserver((es) => { visible = es.some((e) => e.isIntersecting); last = performance.now(); }).observe(glCanvas);
+      sizeGL();
+      drawGL();
+      if (!reduced) {
+        (function loop(now) {
+          requestAnimationFrame(loop);
+          if (!visible) return;
+          const dt = Math.min(0.05, (now - last) / 1000);
+          last = now;
+          gt += dt;
+          mx += (tmx - mx) * (1 - Math.exp(-dt * 4));
+          my += (tmy - my) * (1 - Math.exp(-dt * 4));
+          drawGL();
+        })(performance.now());
+      }
+    })();
+  </script>
+</body>
+</html>

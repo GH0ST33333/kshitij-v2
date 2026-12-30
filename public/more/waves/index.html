@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="color-scheme" content="dark" />
+  <meta name="theme-color" content="#010504" />
+  <meta name="robots" content="noindex, nofollow" />
+  <link rel="icon" href="data:," />
+  <title>Waves — After life</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: #010504;
+      overflow: hidden;
+      overscroll-behavior: none;
+      font-family: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+    }
+    #sea {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      height: 100svh;
+      display: block;
+    }
+    /* Minimal corner controls — invisible until pointer/touch activity */
+    .hud {
+      position: fixed;
+      top: max(12px, env(safe-area-inset-top, 0px));
+      left: max(12px, env(safe-area-inset-left, 0px));
+      right: max(12px, env(safe-area-inset-right, 0px));
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.45s ease-out;
+      z-index: 4;
+    }
+    .hud.show { opacity: 1; }
+    .hud a, .hud button {
+      pointer-events: auto;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 44px;
+      min-width: 44px;
+      padding: 0 14px;
+      border-radius: 999px;
+      background: rgba(2, 12, 14, 0.58);
+      color: #d7f5f2;
+      border: 1px solid rgba(190, 245, 240, 0.24);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      font: 400 12px/1 ui-monospace, Menlo, monospace;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      text-decoration: none;
+      cursor: pointer;
+      transition: transform 0.15s ease-out, border-color 0.2s ease-out, color 0.2s ease-out;
+    }
+    .hud a:hover, .hud button:hover {
+      border-color: rgba(229, 185, 76, 0.72);
+      color: #ffffff;
+    }
+    .hud a:active, .hud button:active { transform: scale(0.97); }
+    .hud :focus-visible { outline: 2px solid #e5b94c; outline-offset: 2px; }
+    .hud-right { display: flex; gap: 8px; }
+  </style>
+</head>
+<body>
+  <canvas id="sea" aria-label="Full-screen realistic animated ASCII ocean waves washing onto wet sand"></canvas>
+  <nav class="hud show" id="hud" aria-label="Waves controls">
+    <a href="../">← After life</a>
+    <div class="hud-right">
+      <button type="button" id="pauseBtn" aria-label="Pause animation">Pause</button>
+    </div>
+  </nav>
+
+  <script>
+    (function () {
+      'use strict';
+
+      const canvas = document.getElementById('sea');
+      const ctx = canvas.getContext('2d', { alpha: false });
+      const bgCanvas = document.createElement('canvas');
+      const bgCtx = bgCanvas.getContext('2d');
+      const bloomCanvas = document.createElement('canvas');
+      const bloomCtx = bloomCanvas.getContext('2d');
+
+      const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const LOOP = 16; // calmer, deeper tidal cycle
+      const RAMP = " .'`^:~-+=oxO08%@#";
+
+      let W = 0, H = 0, cols = 0, rows = 0, cellW = 6, cellH = 8;
+      let warpN, swellN, laceN, bubbleN, detailN, grain, speckle, img;
+      // Track maximum recent tide reach per column so wet sand slowly dries after pullback
+      let wetMemory;
+
+      function hash(x, y) {
+        const n = Math.sin(x * 127.1 + y * 311.7) * 43758.5453123;
+        return n - Math.floor(n);
+      }
+
+      function vnoise(x, y) {
+        const xi = Math.floor(x), yi = Math.floor(y);
+        const xf = x - xi, yf = y - yi;
+        const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
+        const a = hash(xi, yi), b = hash(xi + 1, yi);
+        const c = hash(xi, yi + 1), d = hash(xi + 1, yi + 1);
+        return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+      }
+
+      function fbm(x, y) {
+        return (
+          vnoise(x, y) * 0.52 +
+          vnoise(x * 2.09 + 7.3, y * 2.09 + 3.1) * 0.28 +
+          vnoise(x * 4.37 + 13.7, y * 4.37 + 9.2) * 0.13 +
+          vnoise(x * 8.61 + 21.1, y * 8.61 + 5.7) * 0.07
+        );
+      }
+
+      function buildFields() {
+        const n = cols * rows;
+        warpN = new Float32Array(n);
+        swellN = new Float32Array(n);
+        laceN = new Float32Array(n);
+        bubbleN = new Float32Array(n);
+        detailN = new Float32Array(n);
+        grain = new Float32Array(n);
+        speckle = new Float32Array(n);
+        wetMemory = new Float32Array(n);
+
+        for (let y = 0; y < rows; y++) {
+          const v = y / rows;
+          for (let x = 0; x < cols; x++) {
+            const i = y * cols + x;
+            const u = x / cols;
+            // Diagonal shoreline orientation (sea upper-left, sand lower-right)
+            const a = u * 1.12 - v * 0.96;
+            const s = (u + v) * 0.5;
+            warpN[i] = fbm(a * 2.4 + 4.2, s * 2.2);
+            swellN[i] = fbm(a * 5.2 + 1.8, s * 4.1 + 8.4);
+            laceN[i] = fbm(a * 12.8 + 11.0, s * 4.8 + 2.0);
+            // Ridged cellular noise for delicate natural seafoam webbing
+            const bRaw = fbm(a * 19.5 + 3.3, s * 14.2 + 9.1);
+            bubbleN[i] = 1 - Math.abs(bRaw * 2 - 1);
+            detailN[i] = fbm(u * 20.0 + 23.0, v * 18.0 + 5.0);
+            grain[i] = hash(x * 3.7, y * 5.3);
+            speckle[i] = hash(x * 9.3 + 41.0, y * 7.9 + 17.0);
+          }
+        }
+        bgCanvas.width = cols;
+        bgCanvas.height = rows;
+        img = bgCtx.createImageData(cols, rows);
+      }
+
+      function resize() {
+        const dpr = Math.min(window.devicePixelRatio || 1, window.innerWidth < 640 ? 1.5 : 2);
+        W = Math.max(100, window.innerWidth);
+        H = Math.max(100, window.innerHeight);
+        canvas.width = Math.round(W * dpr);
+        canvas.height = Math.round(H * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        const targetCell = W < 640 ? 6.0 : W < 1100 ? 7.0 : 8.2;
+        cols = Math.max(72, Math.min(180, Math.round(W / targetCell)));
+        rows = Math.max(58, Math.min(118, Math.round(H / (targetCell * 1.18))));
+        cellW = W / cols;
+        cellH = H / rows;
+
+        bloomCanvas.width = Math.max(64, Math.round(W * 0.24));
+        bloomCanvas.height = Math.max(48, Math.round(H * 0.24));
+        bloomCtx.setTransform(bloomCanvas.width / W, 0, 0, bloomCanvas.height / H, 0, 0);
+
+        buildFields();
+      }
+
+      function rampPal(stops, steps) {
+        const out = [];
+        for (let i = 0; i < steps; i++) {
+          const t = (i / (steps - 1)) * (stops.length - 1);
+          const k = Math.min(stops.length - 2, Math.floor(t));
+          const f = t - k;
+          const A = stops[k], B = stops[k + 1];
+          out.push(`rgb(${Math.round(A[0] + (B[0] - A[0]) * f)},${Math.round(A[1] + (B[1] - A[1]) * f)},${Math.round(A[2] + (B[2] - A[2]) * f)})`);
+        }
+        return out;
+      }
+
+      const seaCss = rampPal([[2, 20, 24], [3, 56, 66], [8, 122, 134], [46, 184, 190], [156, 234, 234]], 24);
+      const foamCss = rampPal([[34, 108, 118], [92, 192, 198], [186, 240, 238], [255, 255, 255]], 18);
+      const sandCss = rampPal([[42, 28, 10], [110, 76, 26], [190, 146, 60], [248, 212, 122]], 14);
+      const pals = [seaCss, foamCss, sandCss];
+
+      function smooth(a, b, x) {
+        const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
+        return t * t * (3 - 2 * t);
+      }
+
+      const glyphBuf = [];
+      const glowBuf = [];
+
+      function drawSea(t, dt) {
+        const phase = (t % LOOP) / LOOP;
+        const ang = phase * Math.PI * 2;
+
+        // Asymmetric realistic swash wave: quicker run-up, slower gravitational pullback
+        const primaryTide = Math.sin(ang - 0.65) + 0.24 * Math.sin(ang * 2 - 1.4);
+        const secondaryTide = Math.sin(ang * 1.0 + 1.55);
+        const advancing = Math.cos(ang - 0.65);
+        const shoreBase = 0.56 + primaryTide * 0.088;
+
+        const data = img.data;
+        const dryRate = Math.min(1, dt * 0.42);
+        glyphBuf.length = 0;
+        glowBuf.length = 0;
+
+        for (let y = 0; y < rows; y++) {
+          const v = y / rows;
+          for (let x = 0; x < cols; x++) {
+            const i = y * cols + x;
+            const u = x / cols;
+            // Gentle curved bay angle across wide desktop screens
+            const s = u * 0.44 + v * 0.56;
+            const a = u * 0.9 - v * 0.72;
+
+            // Warped shoreline with multi-frequency natural swell along beach length
+            const shore =
+              shoreBase +
+              (warpN[i] - 0.5) * 0.13 +
+              Math.sin(a * Math.PI * 2.1 + ang) * 0.018 +
+              Math.sin(a * Math.PI * 4.3 - ang * 1.5) * 0.008;
+
+            const d = s - shore; // <0 ocean, >0 sand
+            const p = i * 4;
+
+            // Wet-sand persistence memory
+            if (d <= 0.015) {
+              wetMemory[i] = 1.0;
+            } else {
+              wetMemory[i] = Math.max(0, wetMemory[i] - dryRate * (0.45 + 0.55 * grain[i]));
+            }
+
+            let density = 0;
+            let palIdx = 0;
+            let palId = 0;
+            let bgR = 0, bgG = 0, bgB = 0;
+            let isGlow = false;
+
+            if (d < 0.028) {
+              // Deep-to-shallow ocean transition
+              const depth = smooth(0.0, -0.54, d);
+
+              // Multi-directional shoaling wave ridges
+              const w1 = Math.sin(s * 54 - ang * 4.0 + warpN[i] * 7.5 + a * 5.0);
+              const w2 = Math.sin(s * 96 - ang * 6.0 + swellN[i] * 8.0 - a * 7.0);
+              const ridge = Math.pow(Math.max(0, w1 * 0.65 + w2 * 0.35), 2.2);
+
+              // Backlit turquoise glow just behind incoming breaking crests
+              const breakerPos = -0.14 + (secondaryTide * 0.055);
+              const breakerDist = Math.abs(d - breakerPos);
+              const breakerLight = Math.exp(-Math.pow(breakerDist / 0.048, 2)) * (0.55 + 0.45 * swellN[i]);
+
+              // Specular sunlit sparkles across water facets
+              const sparkle = ridge > 0.72 && grain[i] > 0.56 && detailN[i] > 0.45 ? 1 : 0;
+              const twinkle = Math.sin(t * 2.9 + grain[i] * 48) > 0.86 ? 1 : 0;
+
+              // Primary swash lace foam band hugging the shoreline
+              const band = Math.exp(-Math.pow((d + 0.022) / 0.068, 2));
+              const lace = laceN[i] * 0.62 + bubbleN[i] * 0.48 + detailN[i] * 0.28;
+              const webbing = 0.2 + 0.8 * smooth(0.32, 0.76, bubbleN[i] * 0.7 + detailN[i] * 0.45);
+              let foam = band * smooth(0.54, 0.92, lace + band * 0.24) * webbing;
+
+              // Secondary breaking surf line offshore
+              const offshoreBand = Math.exp(-Math.pow((d - breakerPos) / 0.036, 2));
+              const offshoreFoam = offshoreBand * smooth(0.52, 0.9, laceN[i] * 0.55 + swellN[i] * 0.65) * webbing;
+              foam = Math.max(foam, offshoreFoam * 0.96);
+
+              // Bright curling white leading lip of incoming swash
+              const lip =
+                Math.exp(-Math.pow((d - 0.002) / 0.015, 2)) *
+                (0.45 + 0.55 * Math.max(0, advancing)) *
+                smooth(0.44, 0.86, lace + 0.14);
+              foam = Math.max(foam, lip * 1.15);
+
+              // Drifting detached foam rafts between shore and breaker
+              const raftZone = Math.exp(-Math.pow((d + 0.09) / 0.06, 2));
+              const raft = raftZone * smooth(0.66, 0.95, bubbleN[i] * 0.62 + detailN[i] * 0.55);
+              foam = Math.max(foam, raft * 0.78);
+
+              const waterGlow = (1 - depth) * 0.72 + breakerLight * 0.58 + ridge * 0.28 + sparkle * 0.4;
+              bgR = 2 + waterGlow * 7 + foam * 26 + lip * 48;
+              bgG = 14 + waterGlow * 38 + foam * 48 + lip * 58;
+              bgB = 18 + waterGlow * 42 + foam * 46 + lip * 56;
+
+              if (foam > 0.14 || lip > 0.26) {
+                palId = 1;
+                density = Math.min(1, foam * 1.12 + lip * 0.75);
+                palIdx = Math.min(foamCss.length - 1, Math.floor((foam * 0.58 + lip * 0.62) * foamCss.length));
+                isGlow = foam > 0.62 || lip > 0.48;
+              } else {
+                palId = 0;
+                density = 0.08 + (1 - depth) * 0.24 + ridge * 0.28 + breakerLight * 0.26 + sparkle * 0.42 + twinkle * 0.18;
+                palIdx = Math.min(seaCss.length - 1, Math.floor(((1 - depth) * 0.52 + ridge * 0.28 + breakerLight * 0.34 + sparkle * 0.3) * seaCss.length));
+                isGlow = sparkle > 0 && ridge > 0.84;
+              }
+            } else {
+              // Sand zone with realistic glistening wet sheen fading into dry golden grain
+              const wet = Math.max(smooth(0.18, 0.025, d), wetMemory[i] * smooth(0.28, 0.025, d));
+              const sheen = wet * (0.45 + 0.55 * smooth(0.2, 0.9, Math.sin(u * 12 + v * 10 + t * 0.9) * 0.5 + 0.5));
+              const tw = Math.sin(t * 2.1 + grain[i] * 55) > 0.62 ? 1 : 0.42;
+
+              // Subtle dark damp band where receding tide soaked the beach
+              bgR = 11 + wet * 8 + sheen * 8;
+              bgG = 8 + wet * 6 + sheen * 7;
+              bgB = 4 + wet * 5 + sheen * 9;
+
+              palId = 2;
+              const thresh = 0.92 - wet * 0.22;
+              if (speckle[i] > thresh) {
+                density = 0.2 + (speckle[i] - thresh) * 3.1 + wet * 0.14;
+                palIdx = Math.min(sandCss.length - 1, Math.floor((0.28 + wet * 0.35 + tw * 0.24) * sandCss.length));
+                isGlow = sheen > 0.72 && tw > 0.9;
+                bgR += 24 * tw;
+                bgG += 17 * tw;
+                bgB += 5;
+              } else if (grain[i] > 0.965) {
+                density = 0.16;
+                palIdx = Math.min(sandCss.length - 1, Math.round(2 + wet * 4));
+              }
+            }
+
+            data[p] = Math.min(255, bgR);
+            data[p + 1] = Math.min(255, bgG);
+            data[p + 2] = Math.min(255, bgB);
+            data[p + 3] = 255;
+
+            if (density > 0.12) {
+              const gi = Math.min(RAMP.length - 1, Math.max(1, Math.floor(density * (RAMP.length - 1) + grain[i] * 0.8)));
+              glyphBuf.push(x, y, gi, palId, palIdx);
+              if (isGlow) glowBuf.push(x, y, gi, palId, palIdx);
+            }
+          }
+        }
+
+        bgCtx.putImageData(img, 0, 0);
+        ctx.fillStyle = '#010504';
+        ctx.fillRect(0, 0, W, H);
+        ctx.imageSmoothingEnabled = true;
+        ctx.drawImage(bgCanvas, 0, 0, W, H);
+
+        const fontPx = Math.max(6, Math.min(13, cellH * 1.12));
+        const fontStr = `${fontPx.toFixed(1)}px ui-monospace, "SF Mono", Menlo, monospace`;
+        ctx.font = fontStr;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+
+        let lastKey = '';
+        for (let g = 0; g < glyphBuf.length; g += 5) {
+          const pid = glyphBuf[g + 3], cIdx = glyphBuf[g + 4];
+          const key = pid * 64 + cIdx;
+          if (key !== lastKey) { ctx.fillStyle = pals[pid][cIdx]; lastKey = key; }
+          ctx.fillText(RAMP[glyphBuf[g + 2]], (glyphBuf[g] + 0.5) * cellW, (glyphBuf[g + 1] + 0.5) * cellH);
+        }
+
+        // Soft selective additive bloom on crest foam & specular glints
+        bloomCtx.clearRect(0, 0, W, H);
+        bloomCtx.font = fontStr;
+        bloomCtx.textAlign = 'center';
+        bloomCtx.textBaseline = 'middle';
+        lastKey = '';
+        for (let g = 0; g < glowBuf.length; g += 5) {
+          const pid = glowBuf[g + 3], cIdx = glowBuf[g + 4];
+          const key = pid * 64 + cIdx;
+          if (key !== lastKey) { bloomCtx.fillStyle = pals[pid][cIdx]; lastKey = key; }
+          bloomCtx.fillText(RAMP[glowBuf[g + 2]], (glowBuf[g] + 0.5) * cellW, (glowBuf[g + 1] + 0.5) * cellH);
+        }
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.filter = 'blur(7px)';
+        ctx.globalAlpha = 0.55;
+        ctx.drawImage(bloomCanvas, 0, 0, W, H);
+        ctx.restore();
+      }
+
+      // Hover HUD fade
+      const hud = document.getElementById('hud');
+      const pauseBtn = document.getElementById('pauseBtn');
+      let hideTimer = null;
+      function poke() {
+        hud.classList.add('show');
+        clearTimeout(hideTimer);
+        hideTimer = setTimeout(() => hud.classList.remove('show'), 2600);
+      }
+      addEventListener('pointermove', poke, { passive: true });
+      addEventListener('pointerdown', poke, { passive: true });
+      poke();
+
+      let paused = false;
+      let elapsed = reduced ? 3.8 : 0;
+      let lastNow = performance.now();
+      let lastDraw = 0;
+
+      pauseBtn.addEventListener('click', () => {
+        paused = !paused;
+        pauseBtn.textContent = paused ? 'Play' : 'Pause';
+        pauseBtn.setAttribute('aria-label', paused ? 'Play animation' : 'Pause animation');
+        lastNow = performance.now();
+        poke();
+      });
+
+      function tick(now) {
+        requestAnimationFrame(tick);
+        if (paused) return;
+        const dt = Math.min(0.05, Math.max(0.001, (now - lastNow) / 1000));
+        lastNow = now;
+        if (!reduced) elapsed += dt;
+        if (now - lastDraw >= 32 || lastDraw === 0) {
+          drawSea(elapsed, dt);
+          lastDraw = now;
+        }
+      }
+
+      let rt;
+      addEventListener('resize', () => {
+        clearTimeout(rt);
+        rt = setTimeout(() => { resize(); lastDraw = 0; }, 120);
+      });
+
+      resize();
+      if (reduced) {
+        drawSea(3.8, 0.016);
+      } else {
+        requestAnimationFrame(tick);
+      }
+    })();
+  </script>
+</body>
+</html>
