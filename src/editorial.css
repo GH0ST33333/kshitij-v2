@@ -2,6 +2,11 @@
    HOME 3D ASCII HERO (Steps 1–9 — pitch-black, zero chrome)
    ========================================================================= */
 
+.story-shell {
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  overflow-x: clip;
+}
+
 .ascii-hero {
   position: relative;
   width: 100%;
@@ -20,10 +25,28 @@
   display: block;
 }
 
+.ascii-hero-fade {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: min(22vh, 180px);
+  background: linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, 0) 0%,
+    rgba(0, 0, 0, 0.45) 48%,
+    rgba(0, 0, 0, 0.88) 82%,
+    #000000 100%
+  );
+  pointer-events: none;
+  z-index: 1;
+}
+
 .ascii-hero-cue {
   position: absolute;
   left: 50%;
   bottom: max(24px, env(safe-area-inset-bottom, 0px));
+  z-index: 2;
   transform: translate3d(-50%, 12px, 0);
   display: inline-flex;
   flex-direction: column;
@@ -40,15 +63,23 @@
   font-weight: 400;
   letter-spacing: 0.16em;
   text-transform: uppercase;
+  white-space: nowrap;
   opacity: 0;
   pointer-events: none;
-  transition: opacity 0.7s ease-out, transform 0.7s ease-out, color 0.2s ease-out;
+  transition: opacity 0.75s var(--ease-out-expo), transform 0.75s var(--ease-out-expo), color 0.2s var(--ease-out-expo);
 }
 
-.ascii-hero-cue.is-visible {
+.ascii-hero-cue.is-visible,
+.ascii-hero-cue:focus-visible {
   opacity: 1;
   transform: translate3d(-50%, 0, 0);
   pointer-events: auto;
+}
+
+.ascii-hero-cue:focus-visible {
+  outline: 2px solid #e5b94c;
+  outline-offset: 4px;
+  color: #e5b94c;
 }
 
 .ascii-hero-cue:hover {
@@ -63,6 +94,22 @@
   width: 1px;
   height: 24px;
   background: linear-gradient(to bottom, #e5b94c, transparent);
+  transform-origin: top center;
+}
+
+.ascii-hero-cue.is-visible .ascii-hero-line {
+  animation: ascii-cue-pulse 2.4s ease-in-out infinite;
+}
+
+@keyframes ascii-cue-pulse {
+  0%, 100% {
+    opacity: 0.45;
+    transform: scaleY(0.72);
+  }
+  50% {
+    opacity: 1;
+    transform: scaleY(1.08);
+  }
 }
 
 /* =========================================================================
@@ -75,7 +122,7 @@
    ========================================================================= */
 
 .ed-root {
-  --ed-tone: #050505;
+  --ed-tone: #000000;
   --ed-accent: #e5b94c;
   --ed-accent-ink: #0a0a08;
   --ed-ink: #f4f3ee;
@@ -83,6 +130,7 @@
   --ed-quiet: #76746c;
   --ed-line: rgba(244, 243, 238, 0.12);
   --ed-surface: rgba(244, 243, 238, 0.03);
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
 
   --fs-display: clamp(2.15rem, 5.2vw, 4.5rem);
   --fs-body: 1rem;
@@ -309,6 +357,7 @@
   min-height: 100svh;
   display: flex;
   align-items: center;
+  border-top: 0;
   overflow: hidden;
 }
 
@@ -319,6 +368,8 @@
   height: 100%;
   pointer-events: none;
   z-index: 0;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000000 180px, #000000 100%);
+  mask-image: linear-gradient(to bottom, transparent 0%, #000000 180px, #000000 100%);
 }
 
 .ed-section-inner {
@@ -339,12 +390,18 @@
   gap: var(--s-24);
 }
 
-/* Staggered word reveal */
+/* Staggered masked word reveal (descender-safe, GPU-composited) */
+.ed-split-line {
+  display: block;
+}
+
 .ed-word-wrap {
   display: inline-block;
   overflow: hidden;
   vertical-align: top;
   margin-right: 0.25em;
+  padding-bottom: 0.14em;
+  margin-bottom: -0.14em;
 }
 
 .ed-word-wrap:last-child {
@@ -354,22 +411,88 @@
 .ed-word {
   display: inline-block;
   opacity: 0;
-  transform: translate3d(0, 18px, 0);
-  filter: blur(4px);
-  transition: opacity 0.65s ease-out, transform 0.65s ease-out, filter 0.65s ease-out;
+  transform: translate3d(0, 112%, 0) rotate(1.4deg);
+  transform-origin: left bottom;
+  transition: opacity 0.85s var(--ease-out-expo), transform 0.85s var(--ease-out-expo);
+  will-change: transform, opacity;
 }
 
 [data-split].is-in .ed-word {
   opacity: 1;
-  transform: translate3d(0, 0, 0);
-  filter: blur(0);
+  transform: translate3d(0, 0, 0) rotate(0deg);
+}
+
+/* Subtle gold shimmer on key accent words within the 1-accent system */
+.ed-word-accent {
+  background-image: linear-gradient(
+    110deg,
+    #e5b94c 0%,
+    #f4f3ee 38%,
+    #e5b94c 58%,
+    #e5b94c 100%
+  );
+  background-size: 220% 100%;
+  background-position: 100% 0;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+[data-split].is-in .ed-word-accent {
+  animation: ed-gold-shimmer 7.5s ease-in-out infinite;
+  animation-delay: 0.9s;
+}
+
+@keyframes ed-gold-shimmer {
+  0%, 74%, 100% {
+    background-position: 100% 0;
+  }
+  88% {
+    background-position: 0% 0;
+  }
+}
+
+/* Cycling kinetic word line in #ed-hello (8-rule tokens, mobile-safe) */
+.ed-cycle-row {
+  margin: 0;
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--s-8);
+}
+
+.ed-cycle-wrap {
+  display: inline-block;
+  overflow: hidden;
+  vertical-align: bottom;
+  padding-bottom: 0.14em;
+  margin-bottom: -0.14em;
+  min-width: 13ch;
+}
+
+.ed-cycle-word {
+  display: inline-block;
+  color: var(--ed-accent);
+  font-weight: 600;
+  animation: ed-cycle-in 0.65s var(--ease-out-expo) both;
+}
+
+@keyframes ed-cycle-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 110%, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
 }
 
 /* Block reveal */
 .ed-reveal {
   opacity: 0;
-  transform: translate3d(0, 16px, 0);
-  transition: opacity 0.65s ease-out, transform 0.65s ease-out;
+  transform: translate3d(0, 20px, 0);
+  transition: opacity 0.75s var(--ease-out-expo), transform 0.75s var(--ease-out-expo);
 }
 
 .ed-reveal.is-in {
@@ -499,6 +622,21 @@
   display: flex;
   flex-direction: column;
   gap: var(--s-24);
+}
+
+.ed-tab-panel-in {
+  animation: ed-panel-in 0.45s var(--ease-out-expo) both;
+}
+
+@keyframes ed-panel-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
 }
 
 .ed-ideas {
@@ -725,15 +863,44 @@
 
 /* Respect prefers-reduced-motion */
 @media (prefers-reduced-motion: reduce) {
+  .ascii-hero-cue,
+  .ascii-hero-line,
   .ed-word,
+  .ed-word-accent,
+  .ed-cycle-word,
   .ed-reveal,
   .ed-btn-primary,
   .ed-card,
   .ed-header,
-  .ed-link::after {
+  .ed-link::after,
+  .ed-tab,
+  .ed-tab::after,
+  .ed-tab-panel-in,
+  .ed-topic-row,
+  .ed-menu-toggle {
     transition: none !important;
-    transform: none !important;
+    animation: none !important;
     filter: none !important;
+  }
+
+  .ed-word,
+  .ed-cycle-word,
+  .ed-reveal,
+  .ed-tab-panel-in {
+    transform: none !important;
     opacity: 1 !important;
+  }
+
+  .ed-word-accent {
+    background: none !important;
+    color: var(--ed-accent) !important;
+    -webkit-background-clip: border-box !important;
+    background-clip: border-box !important;
+  }
+
+  .ascii-hero-cue.is-visible,
+  .ascii-hero-cue:focus-visible {
+    opacity: 1 !important;
+    transform: translate3d(-50%, 0, 0) !important;
   }
 }

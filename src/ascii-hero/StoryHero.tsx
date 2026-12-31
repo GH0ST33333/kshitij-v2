@@ -3,7 +3,6 @@ import { startDiorama, type DioramaController } from './engine.ts';
 
 interface Props {
   onEnter: () => void;
-  /** Optional debug timestamp from ?t= query string (read client-side only). */
 }
 
 /**
@@ -24,33 +23,39 @@ export function StoryHero({ onEnter }: Props) {
 
     const params = new URLSearchParams(window.location.search);
     const tParam = params.get('t');
-    const parsedT = tParam !== null && Number.isFinite(Number(tParam)) ? Number(tParam) : undefined;
+    const trimmedT = tParam?.trim() ?? '';
+    const numT = trimmedT !== '' ? Number(trimmedT) : NaN;
+    const parsedT = Number.isFinite(numT) ? Math.max(0, numT) : undefined;
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+    let isVisible = true;
     const ctrl = startDiorama(canvas, {
       startTime: parsedT,
       reducedMotion,
       onPhase: (isSettled) => {
-        if (isSettled) setSettled(true);
+        setSettled(isSettled);
       },
     });
     controllerRef.current = ctrl;
-    if (reducedMotion || (parsedT !== undefined && parsedT >= 12)) {
-      setSettled(true);
-    }
 
-    // Pause RAF automatically when scrolled out of view.
+    const syncActive = () => {
+      ctrl.setActive(isVisible && !document.hidden);
+    };
+
+    // Pause RAF automatically when scrolled out of view or when tab is hidden.
     const io = new IntersectionObserver(
       (entries) => {
-        const visible = entries.some((e) => e.isIntersecting);
-        ctrl.setActive(visible);
+        isVisible = entries.some((e) => e.isIntersecting);
+        syncActive();
       },
       { threshold: 0.05 },
     );
     io.observe(section);
+    document.addEventListener('visibilitychange', syncActive);
 
     return () => {
       io.disconnect();
+      document.removeEventListener('visibilitychange', syncActive);
       ctrl.destroy();
       controllerRef.current = null;
     };
@@ -64,6 +69,7 @@ export function StoryHero({ onEnter }: Props) {
       aria-label="Animated 3D ASCII storybook and tower diorama"
     >
       <canvas ref={canvasRef} className="ascii-hero-canvas" />
+      <div className="ascii-hero-fade" aria-hidden="true" />
       <button
         type="button"
         className={`ascii-hero-cue ${settled ? 'is-visible' : ''}`}

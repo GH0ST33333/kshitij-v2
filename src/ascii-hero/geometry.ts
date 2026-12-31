@@ -77,6 +77,42 @@ export interface Lantern {
   tier: 0 | 1 | 2;
 }
 
+export type WordKind = 'swarm' | 'medallion' | 'page' | 'lantern';
+
+export interface WordAnchor {
+  text: string;
+  kind: WordKind;
+  seed: number;
+  radius: number;
+  yBase: number;
+  ySpan: number;
+  angle: number;
+  tilt: number;
+  speed: number;
+  charStep: number;
+  phase: number;
+  scale: number;
+  side: number;
+}
+
+export interface Ember {
+  angle: number;
+  radius: number;
+  yBase: number;
+  ySpan: number;
+  phase: number;
+  speed: number;
+  wobbleAmp: number;
+  seed: number;
+}
+
+export interface DioramaData {
+  points: GlyphPoint[];
+  lanterns: Lantern[];
+  words: WordAnchor[];
+  embers: Ember[];
+}
+
 /** Deterministic PRNG (Mulberry32) so every build renders identically. */
 function makeRng(seed: number): () => number {
   let a = seed >>> 0;
@@ -133,7 +169,7 @@ export function openPageY(x: number): number {
  * Generates the complete 3D point cloud for the storybook & tower diorama.
  * `density` (0.55..1.0) tunes glyph counts for mobile vs desktop smoothly.
  */
-export function buildDiorama(density = 1): { points: GlyphPoint[]; lanterns: Lantern[] } {
+export function buildDiorama(density = 1): DioramaData {
   const rng = makeRng(20261230);
   const pts: GlyphPoint[] = [];
 
@@ -198,7 +234,7 @@ export function buildDiorama(density = 1): { points: GlyphPoint[]; lanterns: Lan
         1,
         a,
         0.92,
-        true,
+        false,
       );
     }
   }
@@ -220,7 +256,7 @@ export function buildDiorama(density = 1): { points: GlyphPoint[]; lanterns: Lan
       r / sunCoreR,
       a,
       1.0 - r * 0.25,
-      true,
+      false,
     );
   }
 
@@ -247,7 +283,7 @@ export function buildDiorama(density = 1): { points: GlyphPoint[]; lanterns: Lan
           frac,
           baseA,
           0.88 + (1 - frac) * 0.12,
-          true,
+          false,
         );
       }
     }
@@ -270,7 +306,7 @@ export function buildDiorama(density = 1): { points: GlyphPoint[]; lanterns: Lan
         frac,
         waveA,
         0.9,
-        true,
+        false,
       );
     }
   }
@@ -278,8 +314,8 @@ export function buildDiorama(density = 1): { points: GlyphPoint[]; lanterns: Lan
   // =========================================================================
   // 2. FRONT COVER (hinges open around x = 0 in Step 4)
   // =========================================================================
-  const fRows = n(26);
-  const fCols = n(20);
+  const fRows = n(30);
+  const fCols = n(24);
   for (let ix = 0; ix < fCols; ix++) {
     for (let iz = 0; iz < fRows; iz++) {
       const fx = (ix + 0.5) / fCols;
@@ -409,7 +445,7 @@ export function buildDiorama(density = 1): { points: GlyphPoint[]; lanterns: Lan
     const rows = n(14);
     for (let ix = 0; ix < cols; ix++) {
       const fx = (ix + 0.4) / cols;
-      const x = 0.06 + fx * (BOOK.halfW - BOOK.pageInsetX - 0.08);
+      const x = 0.06 + fx * (BOOK.halfW - BOOK.pageInsetX - 0.06);
       for (let iz = 0; iz < rows; iz++) {
         const fz = (iz + 0.5) / rows;
         const z = -BOOK.halfD + BOOK.pageInsetZ + fz * (BOOK.halfD - BOOK.pageInsetZ) * 2;
@@ -521,6 +557,11 @@ export function buildDiorama(density = 1): { points: GlyphPoint[]; lanterns: Lan
   const baseY = openPageY(twX) + 0.42;
   const shaftH = 1.62;
   const shaftR = 0.33;
+  const roomBaseY = baseY + shaftH;
+  const roomH = 0.78;
+  const roomR = 0.47;
+  const towerTopY = roomBaseY + roomH;
+  const towerNormT = (wy: number) => Math.max(0, Math.min(1, (wy - baseY) / (towerTopY - baseY)));
 
   // Cylindrical masonry shaft
   const shaftRows = n(30);
@@ -537,7 +578,7 @@ export function buildDiorama(density = 1): { points: GlyphPoint[]; lanterns: Lan
       const nz = Math.sin(a);
       const mortar = Math.sin(iy * 2.1 + ia * 0.7) * 0.14;
       const lit = Math.max(0.24, Math.min(1, 0.46 + nx * 0.25 + nz * 0.32 + mortar));
-      push(x, y, z, nx, 0, nz, 'tower_stone', fy, a, lit, false);
+      push(x, y, z, nx, 0, nz, 'tower_stone', towerNormT(y), a, lit, false);
     }
   }
 
@@ -551,15 +592,16 @@ export function buildDiorama(density = 1): { points: GlyphPoint[]; lanterns: Lan
       const r = shaftR * (1.09 - fy * 0.14) + 0.045;
       const y = baseY + fy * (shaftH + 0.18);
       const spread = (rng() - 0.5) * 0.09;
+      const wy = y + spread * 0.3;
       push(
         twX + Math.cos(a) * r + spread * 0.4,
-        y + spread * 0.3,
+        wy,
         twZ + Math.sin(a) * r + spread * 0.4,
         Math.cos(a),
         0.1,
         Math.sin(a),
         'tower_ivy',
-        fy,
+        towerNormT(wy),
         a,
         0.55 + 0.45 * rng(),
         false,
@@ -568,18 +610,15 @@ export function buildDiorama(density = 1): { points: GlyphPoint[]; lanterns: Lan
   }
 
   // Flared upper stone lookout room & carved parapet balustrade
-  const roomBaseY = baseY + shaftH;
-  const roomH = 0.78;
-  const roomR = 0.47;
-
   // Corbel flare connecting shaft -> lookout floor
   for (let ic = 0; ic < n(7); ic++) {
     const f = ic / n(7);
     const r = shaftR * 0.93 + f * (roomR * 1.08 - shaftR * 0.93);
     const y = roomBaseY - 0.16 + f * 0.18;
+    const ty = towerNormT(y);
     for (let ia = 0; ia < n(26); ia++) {
       const a = (ia / n(26)) * Math.PI * 2;
-      push(twX + Math.cos(a) * r, y, twZ + Math.sin(a) * r, Math.cos(a), -0.4, Math.sin(a), 'tower_stone', f, a, 0.55 + 0.3 * f, false);
+      push(twX + Math.cos(a) * r, y, twZ + Math.sin(a) * r, Math.cos(a), -0.4, Math.sin(a), 'tower_stone', ty, a, 0.55 + 0.3 * f, false);
     }
   }
 
@@ -587,12 +626,13 @@ export function buildDiorama(density = 1): { points: GlyphPoint[]; lanterns: Lan
   for (let ip = 0; ip < n(5); ip++) {
     const f = ip / n(5);
     const y = roomBaseY + f * 0.17;
+    const ty = towerNormT(y);
     const r = roomR * 1.09;
     for (let ia = 0; ia < n(30); ia++) {
       const a = (ia / n(30)) * Math.PI * 2;
       // Leave slight gaps between battlements
       if (f > 0.65 && ia % 3 === 1) continue;
-      push(twX + Math.cos(a) * r, y, twZ + Math.sin(a) * r, Math.cos(a), 0.1, Math.sin(a), 'tower_stone', f, a, 0.65 + 0.25 * Math.sin(a), false);
+      push(twX + Math.cos(a) * r, y, twZ + Math.sin(a) * r, Math.cos(a), 0.1, Math.sin(a), 'tower_stone', ty, a, 0.65 + 0.25 * Math.sin(a), false);
     }
   }
 
@@ -601,6 +641,7 @@ export function buildDiorama(density = 1): { points: GlyphPoint[]; lanterns: Lan
   for (let iy = 0; iy < roomRows; iy++) {
     const fy = iy / (roomRows - 1);
     const y = roomBaseY + 0.08 + fy * (roomH - 0.08);
+    const ty = towerNormT(y);
     const ring = n(32);
     for (let ia = 0; ia < ring; ia++) {
       const a = (ia / ring) * Math.PI * 2;
@@ -619,9 +660,9 @@ export function buildDiorama(density = 1): { points: GlyphPoint[]; lanterns: Lan
         const isHead = isFrontWindow && Math.hypot(localX * 1.15, (fy - 0.56) * 1.35) < 0.14;
         const isTorso = isFrontWindow && Math.abs(localX) < 0.13 && fy >= 0.16 && fy < 0.48;
         if (isHead || isTorso) {
-          push(x, y, z + 0.025, Math.cos(a), 0, Math.sin(a), 'tower_silhouette', fy, a, 0.12, false);
+          push(x, y, z + 0.025, Math.cos(a), 0, Math.sin(a), 'tower_silhouette', ty, a, 0.12, false);
         } else {
-          push(x, y, z, Math.cos(a), 0, Math.sin(a), 'tower_window_glow', fy, a, 1.0, true);
+          push(x, y, z, Math.cos(a), 0, Math.sin(a), 'tower_window_glow', ty, a, 1.0, true);
         }
       } else {
         // Warm glow spills onto arches framing the windows
@@ -634,12 +675,30 @@ export function buildDiorama(density = 1): { points: GlyphPoint[]; lanterns: Lan
           0,
           Math.sin(a),
           nearGlow ? 'tower_window_glow' : 'tower_stone',
-          fy,
+          ty,
           a,
           nearGlow ? 0.42 : 0.48 + 0.3 * Math.sin(a + 0.6),
           nearGlow,
         );
       }
+    }
+  }
+
+  // Dedicated high-definition pass for the dark backlit silhouette inside the front arched window
+  // (ensures ~22–28 glyphs desktop and ~10–14 glyphs mobile so the figure reads clearly)
+  const silCols = Math.max(4, Math.round(6 * density));
+  const silRows = Math.max(5, Math.round(7 * density));
+  for (let iy = 0; iy < silRows; iy++) {
+    const fy = 0.16 + (iy / Math.max(1, silRows - 1)) * 0.56;
+    const y = roomBaseY + 0.08 + fy * (roomH - 0.08);
+    for (let ix = 0; ix < silCols; ix++) {
+      const fx = ((ix + 0.5) / silCols - 0.5) * 0.28;
+      const inHead = Math.hypot(fx * 1.15, (fy - 0.56) * 1.35) < 0.125;
+      const inShoulders = fy >= 0.34 && fy < 0.45 && Math.abs(fx) < 0.125;
+      const inTorso = fy >= 0.16 && fy < 0.36 && Math.abs(fx) < 0.105;
+      if (!inHead && !inShoulders && !inTorso) continue;
+      const localZ = Math.sqrt(Math.max(0.01, 1 - fx * fx)) * roomR * 0.92 + 0.032;
+      push(twX + fx * roomR * 0.92, y, twZ + localZ, 0, 0, 1, 'tower_silhouette', towerNormT(y), Math.PI * 0.5, 0.1, false);
     }
   }
 
@@ -682,50 +741,60 @@ export function buildDiorama(density = 1): { points: GlyphPoint[]; lanterns: Lan
   }
 
   // =========================================================================
-  // 10. CASCADING LUMINOUS GOLDEN HAIR (Step 8)
+  // 10. CASCADING LUMINOUS GOLDEN HAIR (Step 8 — smooth Catmull-Rom spline)
   // =========================================================================
-  // Spills out of front window -> drops down tower front -> flows across bluff -> pools on front-left page
-  const hairCount = n(1150);
+  // Continuous C1 spline: window sill -> parapet lip -> tower front -> bluff slope -> left page pool
+  const hairCtrl: Array<[number, number, number]> = [
+    [twX, roomBaseY + 0.22, twZ + roomR * 0.90],
+    [twX + 0.01, roomBaseY + 0.08, twZ + roomR * 1.14],
+    [twX - 0.04, roomBaseY - 0.56, twZ + shaftR * 1.24 + 0.14],
+    [twX - 0.19, baseY + 0.22, twZ + shaftR * 1.28 + 0.21],
+    [twX - 0.56, openPageY(-0.56) + Math.max(0.08, moundH(-0.56, 0.68) + 0.075), 0.68],
+    [twX - 0.98, openPageY(-0.98) + Math.max(0.06, moundH(-0.98, 1.04) + 0.055), 1.04],
+    [twX - 1.48, openPageY(-1.48) + 0.058, 1.36],
+  ];
+
+  const evalCatmull = (u: number): [number, number, number] => {
+    const segs = hairCtrl.length - 1;
+    const s = Math.max(0, Math.min(segs - 0.0001, u * segs));
+    const idx = Math.floor(s);
+    const t = s - idx;
+    const t2 = t * t;
+    const t3 = t2 * t;
+    const p0 = hairCtrl[Math.max(0, idx - 1)];
+    const p1 = hairCtrl[idx];
+    const p2 = hairCtrl[Math.min(segs, idx + 1)];
+    const p3 = hairCtrl[Math.min(segs, idx + 2)];
+    const interp = (a: number, b: number, c: number, d: number) =>
+      0.5 * (2 * b + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t2 + (-a + 3 * b - 3 * c + d) * t3);
+    return [
+      interp(p0[0], p1[0], p2[0], p3[0]),
+      interp(p0[1], p1[1], p2[1], p3[1]),
+      interp(p0[2], p1[2], p2[2], p3[2]),
+    ];
+  };
+
+  const hairCount = n(1180);
   for (let i = 0; i < hairCount; i++) {
     const p = rng(); // 0 at window sill -> 1 pooling on front-left page
     const strandOffset = (rng() - 0.5) * 2; // -1..1 across ribbon width
-    let x = twX;
-    let y = roomBaseY + 0.2;
-    let z = twZ + roomR * 0.92;
-    let width = 0.11;
+    let [x, y, z] = evalCatmull(p);
 
-    if (p < 0.14) {
-      // Spill over parapet ledge
-      const k = p / 0.14;
-      y = roomBaseY + 0.22 - k * 0.18;
-      z = twZ + roomR * 0.9 + k * 0.19;
-      x = twX + Math.sin(k * 2.2) * 0.03;
-      width = 0.11 + k * 0.07;
-    } else if (p < 0.58) {
-      // Cascade vertically down front of ivy-covered tower
-      const k = (p - 0.14) / 0.44;
-      y = roomBaseY + 0.04 - k * (shaftH + 0.06);
-      z = twZ + shaftR * (1.06 + k * 0.09) + 0.16;
-      x = twX - Math.pow(k, 1.7) * 0.26 + Math.sin(k * Math.PI * 2.4) * 0.08;
-      width = 0.16 + k * 0.14;
-    } else if (p < 0.8) {
-      // Flow smoothly down the grassy bluff toward front-left
-      const k = (p - 0.58) / 0.22;
-      x = -0.26 - k * 0.68 + Math.sin(k * Math.PI * 1.6) * 0.11;
-      z = twZ + 0.55 + k * 0.72;
-      y = openPageY(x) + Math.max(0.03, moundH(x, z) + 0.05) * (1 - k * 0.75);
-      width = 0.28 + k * 0.16;
-    } else {
-      // Pool gracefully across the front-left corner of the open parchment page
-      const k = (p - 0.8) / 0.2;
-      x = -0.94 - k * 0.52 + Math.sin(k * 5.2 + strandOffset * 1.2) * 0.18;
-      z = 1.05 + k * 0.34 + Math.cos(k * 4.5 + strandOffset) * 0.12;
-      y = openPageY(x) + 0.055;
-      width = 0.4 + k * 0.18;
-    }
+    // Subtle organic wave along ribbon that tapers cleanly to 0 at window sill
+    const waveEnv = Math.sin(Math.min(1, p * 3.2) * Math.PI * 0.5);
+    x += Math.sin(p * Math.PI * 3.4) * 0.055 * waveEnv;
+    z += Math.cos(p * Math.PI * 2.8) * 0.025 * waveEnv;
+    // Keep ribbon gracefully above the parchment page and mossy bluff
+    const mh = moundH(x, z);
+    const minSurfaceY = openPageY(x) + (mh > 0.02 ? mh + 0.045 : 0.052);
+    if (y < minSurfaceY) y = minSurfaceY;
 
-    const ox = strandOffset * width * (0.55 + 0.45 * rng());
-    const oz = (rng() - 0.5) * 0.08;
+    // Monotonically expanding ribbon width from window sill to page pool
+    const width = 0.11 + 0.44 * Math.pow(p, 1.18);
+    // Gentle silky flare at the pooling tail
+    const poolCurl = p > 0.72 ? Math.pow((p - 0.72) / 0.28, 1.4) : 0;
+    const ox = strandOffset * width * (0.52 + 0.48 * rng()) + Math.sin(p * 12 + strandOffset * 1.4) * 0.055 * poolCurl;
+    const oz = (rng() - 0.5) * (0.065 + 0.12 * poolCurl) + Math.cos(p * 10 + strandOffset) * 0.04 * poolCurl;
     const shade = 0.78 + 0.22 * (1 - Math.abs(strandOffset) * 0.55);
     push(x + ox, y, z + oz, 0, 0.4, 1, 'hair', p, strandOffset, shade, true);
   }
@@ -741,27 +810,182 @@ export function buildDiorama(density = 1): { points: GlyphPoint[]; lanterns: Lan
     const angle = rng() * Math.PI * 2;
     const dist =
       tier === 2
-        ? 1.7 + rng() * 1.9 // Foreground framing sky
+        ? 2.25 + rng() * 1.65 // Outer framing sky clear of central tower & word bands
         : tier === 1
-          ? 2.1 + rng() * 2.5
-          : 2.8 + rng() * 3.1;
-    // Keep clear corridor directly in front of the central lit window
+          ? 2.4 + rng() * 2.2
+          : 2.9 + rng() * 3.0;
+    // Keep clear corridor directly in front of the central lit window AND flanking word lanes
     let lx = Math.cos(angle) * dist;
-    let lz = Math.sin(angle) * dist * 0.72 - (tier === 0 ? 1.8 : 0.3);
-    if (Math.abs(lx) < 0.9 && lz > -0.6 && lz < 1.1) lx += lx < 0 ? -1.1 : 1.1;
+    let lz = Math.sin(angle) * dist * 0.72 - (tier === 0 ? 1.85 : 0.45);
+    if (Math.abs(lx) < 0.95 && lz > -0.6 && lz < 1.1) lx += lx < 0 ? -1.15 : 1.15;
+    if (tier >= 1 && Math.abs(lx) >= 1.35 && Math.abs(lx) <= 3.05 && lz > -0.95) {
+      // Gently tuck lanterns behind the word Z-plane or push to outer sky margin
+      if (tier === 2 && rng() < 0.45) {
+        lx = (lx < 0 ? -1 : 1) * (3.25 + rng() * 0.85);
+      } else {
+        lz = -1.15 - rng() * 0.85;
+      }
+    }
 
     lanterns.push({
       x: lx,
       z: lz,
-      yBase: -0.2 + rng() * 0.9,
+      yBase: -0.15 + rng() * 0.85,
       ySpan: 4.8 + rng() * 1.8,
       phase: rng(),
       speed: tier === 2 ? 0.065 + rng() * 0.03 : tier === 1 ? 0.048 + rng() * 0.025 : 0.032 + rng() * 0.02,
-      scale: tier === 2 ? 1.25 + rng() * 0.35 : tier === 1 ? 0.8 + rng() * 0.28 : 0.45 + rng() * 0.22,
+      scale: tier === 2 ? 1.18 + rng() * 0.3 : tier === 1 ? 0.78 + rng() * 0.26 : 0.45 + rng() * 0.22,
       seed: rng() * 100,
       tier,
     });
   }
 
-  return { points: pts, lanterns };
+  // =========================================================================
+  // 12. POETIC 3D ASCII WORD EMITTERS (zero HTML chrome, pure 3D scene)
+  // =========================================================================
+  const words: WordAnchor[] = [];
+
+  // Step 1 radial swarm words: evenly spaced 360° perimeter halo outside central core
+  const swarmWords = ['CURIOSITY', 'WONDER', 'STORIES', 'LIGHT', 'BEGIN', 'BUILD', 'DREAM', 'DECIDE'];
+  for (let i = 0; i < swarmWords.length; i++) {
+    const frac = i / swarmWords.length;
+    words.push({
+      text: swarmWords[i],
+      kind: 'swarm',
+      seed: rng(),
+      radius: 2.75 + (i % 2) * 0.25,
+      yBase: 0.72,
+      ySpan: 1.72,
+      // Even 45° spacing offset so 4 words frame the left and 4 frame the right at t=0.6
+      angle: frac * Math.PI * 2 + Math.PI / 8 - 0.14,
+      tilt: (i % 2 === 0 ? 1 : -1) * 0.04,
+      speed: 0.22, // Uniform speed preserves full 360° separation
+      charStep: 0.125,
+      phase: frac,
+      scale: 1.24,
+      side: i < 4 ? 1 : -1,
+    });
+  }
+
+  // Step 2–3 medallion rim inscription: two upright left-to-right arcs clear of sun rays & book edge
+  const medallionTop = 'ONCE · UPON';
+  const medallionBottom = 'A · QUESTION';
+  words.push({
+    text: medallionTop,
+    kind: 'medallion',
+    seed: rng(),
+    radius: 0.90,
+    yBase: coverCy + 0.052,
+    ySpan: 0,
+    angle: -Math.PI * 0.5,
+    tilt: 0,
+    speed: 0.035,
+    charStep: 0.165,
+    phase: 0,
+    scale: 1.18,
+    side: -1, // top arc (left -> right upright)
+  });
+  words.push({
+    text: medallionBottom,
+    kind: 'medallion',
+    seed: rng(),
+    radius: 0.92,
+    yBase: coverCy + 0.052,
+    ySpan: 0,
+    angle: Math.PI * 0.5,
+    tilt: 0,
+    speed: 0.035,
+    charStep: 0.158,
+    phase: 0.5,
+    scale: 1.18,
+    side: 1, // bottom arc (left -> right upright)
+  });
+
+  // Step 4 fanning-page arched word-streams lifting off the open spread
+  // Centered lanes float cleanly above the open pages & clear right fore-edge
+  const pageSpecs: Array<{ text: string; side: -1 | 1; laneX: number; yBase: number; ySpan: number; phase: number }> = [
+    { text: 'every story', side: -1, laneX: -1.06, yBase: 0.92, ySpan: 2.05, phase: 0.0 },
+    { text: 'begins with', side: 1, laneX: 1.04, yBase: 0.96, ySpan: 2.05, phase: 0.16 },
+    { text: 'a question', side: -1, laneX: -0.92, yBase: 0.98, ySpan: 2.15, phase: 0.34 },
+    { text: 'turn the page', side: 1, laneX: 0.88, yBase: 1.02, ySpan: 2.15, phase: 0.50 },
+    { text: 'choose wisely', side: -1, laneX: -1.32, yBase: 0.96, ySpan: 2.05, phase: 0.62 },
+    { text: 'keep building', side: 1, laneX: 1.56, yBase: 1.00, ySpan: 2.05, phase: 0.72 },
+    { text: 'follow the light', side: -1, laneX: -1.62, yBase: 1.04, ySpan: 2.05, phase: 0.88 },
+  ];
+  for (let i = 0; i < pageSpecs.length; i++) {
+    const spec = pageSpecs[i];
+    words.push({
+      text: spec.text,
+      kind: 'page',
+      seed: rng(),
+      radius: Math.abs(spec.laneX),
+      yBase: spec.yBase,
+      ySpan: spec.ySpan,
+      angle: spec.laneX,
+      tilt: 0.12,
+      speed: 0.24,
+      charStep: 0.114,
+      phase: spec.phase,
+      scale: 1.18,
+      side: spec.side,
+    });
+  }
+
+  // Step 6–9 rising lantern & tower whisper words (continuous loop, 4–5 visible at once)
+  // Uniform yBase + ySpan + speed guarantees large vertical separation (>= 1.4 units) per side
+  // across ALL t ∈ [12, ∞) with zero word-vs-word or tower overlaps!
+  const lanternSlots: Array<{ text: string; side: -1 | 1; xDist: number; zOff: number }> = [
+    { text: 'curiosity', side: -1, xDist: 2.38, zOff: -0.20 },
+    { text: 'clarity', side: 1, xDist: 2.26, zOff: -0.32 },
+    { text: 'craft', side: -1, xDist: 2.18, zOff: -0.38 },
+    { text: 'ambition', side: 1, xDist: 2.48, zOff: -0.16 },
+    { text: 'wonder', side: -1, xDist: 2.52, zOff: -0.12 },
+    { text: 'impact', side: 1, xDist: 2.22, zOff: -0.35 },
+    { text: 'listen', side: -1, xDist: 2.26, zOff: -0.28 },
+    { text: 'build', side: 1, xDist: 2.46, zOff: -0.18 },
+    { text: 'horizon', side: -1, xDist: 2.44, zOff: -0.24 },
+    { text: 'lantern', side: 1, xDist: 2.32, zOff: -0.26 },
+    { text: 'ember', side: -1, xDist: 2.48, zOff: -0.16 },
+    { text: 'become', side: 1, xDist: 2.40, zOff: -0.30 },
+    { text: 'spark', side: -1, xDist: 2.20, zOff: -0.36 },
+    { text: 'stillness', side: 1, xDist: 2.44, zOff: -0.22 },
+  ];
+  for (let i = 0; i < lanternSlots.length; i++) {
+    const slot = lanternSlots[i];
+    words.push({
+      text: slot.text,
+      kind: 'lantern',
+      seed: rng(),
+      radius: slot.xDist,
+      yBase: 1.05,
+      ySpan: 2.95,
+      angle: slot.zOff,
+      tilt: (i % 2 === 0 ? 1 : -1) * 0.03,
+      speed: 0.046, // Uniform speed preserves guaranteed phase & vertical separation
+      charStep: 0.122,
+      phase: (i / lanternSlots.length + 0.02) % 1,
+      scale: 1.24,
+      side: slot.side,
+    });
+  }
+
+  // =========================================================================
+  // 13. RISING GOLDEN FIREFLY / EMBER FLECKS (living idle motion)
+  // =========================================================================
+  const emberTotal = density < 0.75 ? 24 : 36;
+  const embers: Ember[] = [];
+  for (let i = 0; i < emberTotal; i++) {
+    embers.push({
+      angle: rng() * Math.PI * 2,
+      radius: 0.65 + rng() * 2.55,
+      yBase: 0.25 + rng() * 0.6,
+      ySpan: 3.6 + rng() * 1.9,
+      phase: rng(),
+      speed: 0.075 + rng() * 0.055,
+      wobbleAmp: 0.12 + rng() * 0.18,
+      seed: rng() * 100,
+    });
+  }
+
+  return { points: pts, lanterns, words, embers };
 }

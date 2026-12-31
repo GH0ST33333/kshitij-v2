@@ -16,19 +16,54 @@ interface Props {
   onOpenSettings: () => void;
 }
 
-/** Splits a display headline into individually staggered animated word spans. */
-function SplitHeadline({ text, className = '' }: { text: string; className?: string }) {
-  const words = text.split(' ');
+const HERO_CYCLE_WORDS = ['curiosity.', 'decisions.', 'people.', 'education.', 'technology.'] as const;
+
+/** Splits a display headline into individually staggered masked word spans. */
+function SplitHeadline({
+  text,
+  lines,
+  as = 'h2',
+  accentWords,
+  baseDelayMs = 0,
+  className = '',
+}: {
+  text?: string;
+  lines?: string[];
+  as?: 'h1' | 'h2';
+  accentWords?: string[];
+  baseDelayMs?: number;
+  className?: string;
+}) {
+  const Tag = as;
+  const lineList = lines ?? (text ? [text] : []);
+  const accents = accentWords ? new Set(accentWords) : null;
+  let wordIndex = 0;
+
   return (
-    <h2 className={`ed-display ${className}`} data-split>
-      {words.map((word, idx) => (
-        <span key={`${word}-${idx}`} className="ed-word-wrap">
-          <span className="ed-word" style={{ transitionDelay: `${Math.min(idx * 38, 420)}ms` }}>
-            {word}
+    <Tag className={`ed-display ${className}`} data-split>
+      {lineList.map((line, lineIdx) => {
+        const words = line.trim().split(/\s+/);
+        return (
+          <span key={`line-${lineIdx}`} className="ed-split-line">
+            {words.map((word, idx) => {
+              const globalIdx = wordIndex++;
+              const isAccent = accents?.has(word) ?? false;
+              const delay = baseDelayMs + Math.min(globalIdx * 42, 460);
+              return (
+                <span key={`${word}-${lineIdx}-${idx}`} className="ed-word-wrap">
+                  <span
+                    className={`ed-word ${isAccent ? 'ed-word-accent' : ''}`}
+                    style={{ transitionDelay: `${delay}ms` }}
+                  >
+                    {word}
+                  </span>
+                </span>
+              );
+            })}
           </span>
-        </span>
-      ))}
-    </h2>
+        );
+      })}
+    </Tag>
   );
 }
 
@@ -119,84 +154,177 @@ const { hero, about, journey, lab, learners, beyond, contact, footer } = site;
 export function EditorialPortfolio({ onOpenDemo, onOpenMessage, onOpenLetters, onOpenPlain, onOpenSettings }: Props) {
   const rootRef = useRef<HTMLDivElement>(null);
   const progressRef = useRef<HTMLDivElement>(null);
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const [navOpen, setNavOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const [activeInterest, setActiveInterest] = useState(0);
   const [activeTopic, setActiveTopic] = useState(0);
+  const [cycleIdx, setCycleIdx] = useState(0);
 
   useEffect(() => {
     const root = rootRef.current;
     if (!root) return;
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const helloEl = root.querySelector<HTMLElement>('#ed-hello');
 
     // 1. IntersectionObserver for calm staggered reveals (once only).
     const revealEls = [...root.querySelectorAll<HTMLElement>('.ed-reveal, [data-split]')];
     if (reduced) {
       revealEls.forEach((el) => el.classList.add('is-in'));
-    } else {
-      const io = new IntersectionObserver(
-        (entries) => {
-          entries.forEach((entry) => {
-            if (entry.isIntersecting) {
-              entry.target.classList.add('is-in');
-              io.unobserve(entry.target);
-            }
-          });
-        },
-        { threshold: 0.14, rootMargin: '0px 0px -6% 0px' },
-      );
-      revealEls.forEach((el) => io.observe(el));
-
-      // 2. Smooth rAF + lerp scroll progress hairline & subtle tone shift
-      let smoothP = 0;
-      let raf = 0;
-      const updateScroll = () => {
-        raf = requestAnimationFrame(updateScroll);
-        const docH = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
-        const targetP = Math.min(1, Math.max(0, window.scrollY / docH));
-        smoothP += (targetP - smoothP) * 0.12;
-        if (progressRef.current) {
-          progressRef.current.style.transform = `scaleX(${smoothP.toFixed(4)})`;
-        }
-        // Gradual background tone shift: pitch-black hero -> soft charcoal editorial -> deep obsidian footer
-        const tone = Math.sin(smoothP * Math.PI) * 10;
-        const c = Math.round(tone);
-        root.style.setProperty('--ed-tone', `rgb(${c}, ${c}, ${Math.max(0, c - 1)})`);
-        const isPastHero = window.scrollY > window.innerHeight * 0.68;
-        setScrolled(isPastHero);
+      const onScrollSimple = () => {
+        const next = window.scrollY > window.innerHeight * 0.68;
+        setScrolled((prev) => (prev === next ? prev : next));
       };
-      raf = requestAnimationFrame(updateScroll);
+      onScrollSimple();
+      window.addEventListener('scroll', onScrollSimple, { passive: true });
+      return () => window.removeEventListener('scroll', onScrollSimple);
+    }
 
-      // 3. GSAP calm parallax on subtle section indices
-      const ctx = gsap.context(() => {
-        gsap.utils.toArray<HTMLElement>('.ed-parallax').forEach((el) => {
+    const io = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            entry.target.classList.add('is-in');
+            io.unobserve(entry.target);
+          }
+        });
+      },
+      { threshold: 0.14, rootMargin: '0px 0px -6% 0px' },
+    );
+    revealEls.forEach((el) => io.observe(el));
+
+    // Track #ed-hello visibility so kinetic cycling words pause when offscreen or tab is hidden.
+    let helloVisible = false;
+    let cycleTimer: number | null = null;
+    const stopCycle = () => {
+      if (cycleTimer !== null) {
+        window.clearInterval(cycleTimer);
+        cycleTimer = null;
+      }
+    };
+    const syncCycle = () => {
+      if (helloVisible && !document.hidden) {
+        if (cycleTimer === null) {
+          cycleTimer = window.setInterval(() => {
+            setCycleIdx((i) => (i + 1) % HERO_CYCLE_WORDS.length);
+          }, 2600);
+        }
+      } else {
+        stopCycle();
+      }
+    };
+    const helloIo = new IntersectionObserver(
+      (entries) => {
+        helloVisible = entries.some((e) => e.isIntersecting);
+        syncCycle();
+      },
+      { threshold: 0.2 },
+    );
+    if (helloEl) helloIo.observe(helloEl);
+    document.addEventListener('visibilitychange', syncCycle);
+
+    // 2. Scroll-triggered rAF + lerp progress hairline (stops cleanly when settled!)
+    let docH = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
+    let smoothP = 0;
+    let targetP = Math.min(1, Math.max(0, window.scrollY / docH));
+    let raf = 0;
+    let prevScrolled = false;
+
+    const applyScrollVisuals = (p: number) => {
+      if (progressRef.current) {
+        progressRef.current.style.transform = `scaleX(${p.toFixed(4)})`;
+      }
+      // Gradual tone shift: pitch-black hero (#000000) -> soft charcoal editorial -> deep obsidian footer
+      const tone = Math.sin(p * Math.PI) * 10;
+      const c = Math.round(tone);
+      root.style.setProperty('--ed-tone', `rgb(${c}, ${c}, ${Math.max(0, c - 1)})`);
+      const isPastHero = window.scrollY > window.innerHeight * 0.68;
+      if (isPastHero !== prevScrolled) {
+        prevScrolled = isPastHero;
+        setScrolled(isPastHero);
+      }
+    };
+
+    const tick = () => {
+      raf = 0;
+      targetP = Math.min(1, Math.max(0, window.scrollY / docH));
+      smoothP += (targetP - smoothP) * 0.14;
+      if (Math.abs(targetP - smoothP) < 0.0005) {
+        smoothP = targetP;
+        applyScrollVisuals(smoothP);
+        return;
+      }
+      applyScrollVisuals(smoothP);
+      raf = requestAnimationFrame(tick);
+    };
+
+    const scheduleTick = () => {
+      if (!raf) raf = requestAnimationFrame(tick);
+    };
+
+    const onResize = () => {
+      docH = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
+      scheduleTick();
+    };
+
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(onResize) : null;
+    ro?.observe(document.body);
+
+    applyScrollVisuals(targetP);
+    smoothP = targetP;
+    window.addEventListener('scroll', scheduleTick, { passive: true });
+    window.addEventListener('resize', onResize, { passive: true });
+
+    // 3. GSAP calm parallax on section indices & subtle #ed-hello unfold
+    const ctx = gsap.context(() => {
+      gsap.utils.toArray<HTMLElement>('.ed-parallax').forEach((el) => {
+        gsap.fromTo(
+          el,
+          { y: 22 },
+          {
+            y: -22,
+            ease: 'none',
+            scrollTrigger: {
+              trigger: el.closest('section') ?? el,
+              start: 'top bottom',
+              end: 'bottom top',
+              scrub: 0.6,
+            },
+          },
+        );
+      });
+      if (helloEl) {
+        const inner = helloEl.querySelector<HTMLElement>('.ed-section-inner');
+        if (inner) {
           gsap.fromTo(
-            el,
-            { y: 22 },
+            inner,
+            { y: 26 },
             {
-              y: -22,
+              y: 0,
               ease: 'none',
               scrollTrigger: {
-                trigger: el.closest('section') ?? el,
+                trigger: helloEl,
                 start: 'top bottom',
-                end: 'bottom top',
-                scrub: 0.6,
+                end: 'top 35%',
+                scrub: 0.65,
               },
             },
           );
-        });
-      }, root);
+        }
+      }
+    }, root);
 
-      return () => {
-        io.disconnect();
-        cancelAnimationFrame(raf);
-        ctx.revert();
-      };
-    }
-
-    const onScrollSimple = () => setScrolled(window.scrollY > window.innerHeight * 0.68);
-    window.addEventListener('scroll', onScrollSimple, { passive: true });
-    return () => window.removeEventListener('scroll', onScrollSimple);
+    return () => {
+      io.disconnect();
+      helloIo.disconnect();
+      ro?.disconnect();
+      stopCycle();
+      document.removeEventListener('visibilitychange', syncCycle);
+      window.removeEventListener('scroll', scheduleTick);
+      window.removeEventListener('resize', onResize);
+      if (raf) cancelAnimationFrame(raf);
+      ctx.revert();
+    };
   }, []);
 
   const links = contactLinks(site);
@@ -311,23 +439,30 @@ export function EditorialPortfolio({ onOpenDemo, onOpenMessage, onOpenLetters, o
         <AmbientGlassCanvas />
         <div className="ed-grid ed-section-inner">
           <div className="ed-col-label ed-reveal">
-            <span className="ed-label">01 / {site.firstName}</span>
+            <span className="ed-label ed-parallax">01 / {site.firstName}</span>
           </div>
           <div className="ed-col-main">
-            <h1 className="ed-display" data-split>
-              {hero.headline
-                .flatMap((pair) => pair.join(' ').split(/\s+/))
-                .map((word, i) => (
-                  <span key={`${word}-${i}`} className="ed-word-wrap">
-                    <span className="ed-word" style={{ transitionDelay: `${i * 45}ms` }}>
-                      {word}
-                    </span>
-                  </span>
-                ))}
-            </h1>
-            <p className="ed-body ed-muted ed-reveal">{hero.intro}</p>
-            <p className="ed-label ed-quiet ed-reveal">{hero.helloFacts}</p>
-            <div className="ed-action-row ed-reveal">
+            <SplitHeadline
+              as="h1"
+              lines={hero.headline.map((pair) => pair.join(' '))}
+              accentWords={['Curiosity', 'Impact']}
+              baseDelayMs={60}
+            />
+            <p className="ed-cycle-row ed-reveal" style={{ transitionDelay: '320ms' }}>
+              <span className="ed-label ed-quiet">Focused on</span>
+              <span className="ed-cycle-wrap" aria-live="off">
+                <span key={cycleIdx} className="ed-label ed-cycle-word">
+                  {HERO_CYCLE_WORDS[cycleIdx]}
+                </span>
+              </span>
+            </p>
+            <p className="ed-body ed-muted ed-reveal" style={{ transitionDelay: '420ms' }}>
+              {hero.intro}
+            </p>
+            <p className="ed-label ed-quiet ed-reveal" style={{ transitionDelay: '500ms' }}>
+              {hero.helloFacts}
+            </p>
+            <div className="ed-action-row ed-reveal" style={{ transitionDelay: '580ms' }}>
               <MagneticButton onClick={() => jumpTo('ed-lab')}>{hero.exploreLabel}</MagneticButton>
               <button type="button" className="ed-link ed-cta-secondary" onClick={() => jumpTo('ed-contact')}>
                 {hero.connectLabel}
@@ -344,25 +479,51 @@ export function EditorialPortfolio({ onOpenDemo, onOpenMessage, onOpenLetters, o
             <span className="ed-label ed-parallax">02 / About</span>
           </div>
           <div className="ed-col-main">
-            <SplitHeadline text={about.title} />
+            <SplitHeadline text={about.title} accentWords={['decide?']} />
             <p className="ed-body ed-muted ed-reveal">{about.intro}</p>
 
             <div className="ed-tabs ed-reveal" role="tablist" aria-label="Areas of interest">
               {about.interests.map((item, i) => (
                 <button
                   key={item.id}
+                  ref={(el) => {
+                    tabRefs.current[i] = el;
+                  }}
+                  id={`ed-tab-${item.id}`}
                   type="button"
                   role="tab"
                   aria-selected={activeInterest === i}
+                  aria-controls={`ed-panel-${item.id}`}
+                  tabIndex={activeInterest === i ? 0 : -1}
                   className={`ed-tab ${activeInterest === i ? 'is-active' : ''}`}
                   onClick={() => setActiveInterest(i)}
+                  onKeyDown={(e) => {
+                    const count = about.interests.length;
+                    let next = -1;
+                    if (e.key === 'ArrowRight') next = (i + 1) % count;
+                    else if (e.key === 'ArrowLeft') next = (i - 1 + count) % count;
+                    else if (e.key === 'Home') next = 0;
+                    else if (e.key === 'End') next = count - 1;
+                    if (next >= 0) {
+                      e.preventDefault();
+                      setActiveInterest(next);
+                      tabRefs.current[next]?.focus();
+                    }
+                  }}
                 >
                   {item.label}
                 </button>
               ))}
             </div>
 
-            <div className="ed-tab-panel ed-reveal" role="tabpanel">
+            <div
+              key={interest.id}
+              id={`ed-panel-${interest.id}`}
+              className="ed-tab-panel ed-tab-panel-in"
+              role="tabpanel"
+              aria-labelledby={`ed-tab-${interest.id}`}
+              tabIndex={0}
+            >
               <p className="ed-body">{interest.line}</p>
               <dl className="ed-ideas">
                 {interest.ideas.map((idea) => (
@@ -388,7 +549,7 @@ export function EditorialPortfolio({ onOpenDemo, onOpenMessage, onOpenLetters, o
             <span className="ed-label ed-parallax">03 / Journey</span>
           </div>
           <div className="ed-col-main">
-            <SplitHeadline text={journey.title} />
+            <SplitHeadline text={journey.title} accentWords={['strand.']} />
             <p className="ed-body ed-muted ed-reveal">{journey.intro}</p>
 
             <ol className="ed-timeline">
@@ -424,7 +585,7 @@ export function EditorialPortfolio({ onOpenDemo, onOpenMessage, onOpenLetters, o
             <span className="ed-label ed-parallax">04 / The Lab</span>
           </div>
           <div className="ed-col-main">
-            <SplitHeadline text={lab.title} />
+            <SplitHeadline text={lab.title} accentWords={['Lab']} />
             <p className="ed-body ed-muted ed-reveal">{lab.dataNote}</p>
 
             <div className="ed-card-grid">
@@ -459,7 +620,7 @@ export function EditorialPortfolio({ onOpenDemo, onOpenMessage, onOpenLetters, o
             <span className="ed-label ed-parallax">05 / Learners</span>
           </div>
           <div className="ed-col-main">
-            <SplitHeadline text={learners.title} />
+            <SplitHeadline text={learners.title} accentWords={['decision?']} />
             <p className="ed-body ed-muted ed-reveal">{learners.intro}</p>
 
             <div className="ed-topic-list ed-reveal">
@@ -494,7 +655,7 @@ export function EditorialPortfolio({ onOpenDemo, onOpenMessage, onOpenLetters, o
             <span className="ed-label ed-parallax">06 / Beyond</span>
           </div>
           <div className="ed-col-main">
-            <SplitHeadline text={beyond.title} />
+            <SplitHeadline text={beyond.title} accentWords={['background.']} />
             <p className="ed-body ed-muted ed-reveal">{beyond.intro}</p>
 
             <div className="ed-beyond-list">
@@ -523,7 +684,7 @@ export function EditorialPortfolio({ onOpenDemo, onOpenMessage, onOpenLetters, o
             <span className="ed-label ed-parallax">07 / Contact</span>
           </div>
           <div className="ed-col-main">
-            <SplitHeadline text={contact.title} />
+            <SplitHeadline text={contact.title} accentWords={['next.']} />
             <p className="ed-body ed-muted ed-reveal">{contact.text}</p>
 
             <ul className="ed-contact-list ed-reveal">
